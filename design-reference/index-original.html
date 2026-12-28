@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VulnScope</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:#0a1022;color:#e6eaf7;font:15px/1.5 system-ui,sans-serif;display:flex;min-height:100vh}
+nav{width:210px;background:#10172e;border-right:1px solid #25305a;padding:20px 12px}
+nav h1{font-size:22px;margin:0 8px 20px;color:#a78bfa}
+nav button{display:block;width:100%;text-align:left;border:0;background:none}
+nav button[aria-current]{background:#252d55;color:#67e8f9}
+main{flex:1;padding:24px;min-width:0}
+.demo{color:#fcd34d;font-size:13px}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));margin-bottom:14px}
+.card{background:#121a33;border:1px solid #25305a;border-radius:12px;padding:18px;margin-bottom:14px;overflow-x:auto}
+.grid .card{margin:0}
+.big{font-size:32px;font-weight:700}
+.bar{display:grid;grid-template-columns:120px 1fr 30px;gap:10px;align-items:center;margin:8px 0}
+.bar i{display:block;height:10px;border-radius:5px;background:linear-gradient(90deg,#8b5cf6,#3b82f6)}
+table{width:100%;border-collapse:collapse;white-space:nowrap}
+th,td{text-align:left;padding:9px 12px 9px 0;border-bottom:1px solid #25305a}
+th{color:#9aa6cc;font-weight:500}
+input,select,button{font:inherit;color:inherit;background:#0a1022;border:1px solid #34407a;border-radius:8px;padding:8px 11px}
+button{cursor:pointer}
+form{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+@media(max-width:700px){body{display:block}nav{width:auto;border:0}nav button{display:inline-block;width:auto}main{padding:14px}}
+</style>
+</head>
+<body>
+<nav><h1>VulnScope</h1>
+  <button data-page="overview">Overview</button>
+  <button data-page="applications">Applications</button>
+  <button data-page="vulnerabilities">Vulnerabilities</button>
+</nav>
+<main>
+  <p class="demo">Demo with synthetic data. These are not real scan results or CVEs.</p>
+  <div id="view"></div>
+</main>
+<script>
+const STATUSES = ['Open','Acknowledged','In Progress','Fixed','Accepted Risk','False Positive'];
+const CLOSED = ['Fixed','Accepted Risk','False Positive'];
+const fresh = () => ({
+  apps: [
+    {name:'Payments API', criticality:100, exposure:90},
+    {name:'Customer Portal', criticality:80, exposure:100},
+    {name:'HR System', criticality:60, exposure:30}
+  ],
+  findings: [
+    ['SQL injection','Payments API',9.8,90,'Open'],
+    ['Outdated TLS library','Payments API',7.5,60,'In Progress'],
+    ['Cross-site scripting','Customer Portal',6.1,40,'Open'],
+    ['Path traversal','Customer Portal',8.6,70,'Acknowledged'],
+    ['Weak session handling','HR System',5.4,30,'Open'],
+    ['Verbose error messages','HR System',3.1,5,'Fixed']
+  ].map(([title,app,cvss,exploit,status],i) => ({id:'DEMO-' + (i+1), title, app, cvss, exploit, status}))
+});
+
+let state = fresh(), page = 'overview', query = '', level = '';
+try { state = JSON.parse(localStorage.getItem('vulnscope-demo')) || state; } catch {}
+const save = () => { try { localStorage.setItem('vulnscope-demo', JSON.stringify(state)); } catch {} };
+
+const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const severity = c => c >= 9 ? 'Critical' : c >= 7 ? 'High' : c >= 4 ? 'Medium' : c > 0 ? 'Low' : 'Informational';
+const isOpen = f => !CLOSED.includes(f.status);
+function risk(f) {
+  const a = state.apps.find(a => a.name === f.app);
+  return Math.round(f.cvss * 10 * .35 + f.exploit * .25 + a.criticality * .2 + a.exposure * .2);
+}
+const table = (heads, rows) => `<table><tr>${heads.map(h => `<th>${h}</th>`).join('')}</tr>${rows.join('') || `<tr><td colspan="${heads.length}">Nothing to show.</td></tr>`}</table>`;
+const bars = pairs => {
+  const max = Math.max(1, ...pairs.map(p => p[1]));
+  return pairs.map(([name,n]) => `<div class="bar"><span>${esc(name)}</span><span><i style="width:${n / max * 100}%"></i></span><b>${n}</b></div>`).join('');
+};
+
+const pages = {
+  overview() {
+    const open = state.findings.filter(isOpen);
+    const metrics = {
+      'Applications': state.apps.length,
+      'Open findings': open.length,
+      'Critical open': open.filter(f => severity(f.cvss) === 'Critical').length,
+      'Fixed': state.findings.filter(f => f.status === 'Fixed').length
+    };
+    return `<h2>Security overview</h2>
+      <div class="grid">${Object.entries(metrics).map(([k,v]) => `<div class="card">${k}<div class="big">${v}</div></div>`).join('')}</div>
+      <div class="card"><h3>Open findings by severity</h3>${bars(['Critical','High','Medium','Low'].map(s => [s, open.filter(f => severity(f.cvss) === s).length]))}</div>
+      <div class="card"><h3>Open findings by application</h3>${bars(state.apps.map(a => [a.name, open.filter(f => f.app === a.name).length]))}</div>
+      <div class="card"><h3>Fix these first</h3>${table(['Finding','Application','Risk'], open.sort((a,b) => risk(b) - risk(a)).slice(0,5).map(f => `<tr><td>${esc(f.title)}</td><td>${esc(f.app)}</td><td>${risk(f)}</td></tr>`))}</div>`;
+  },
+  applications() {
+    return `<h2>Applications</h2>
+      <form id="add">
+        <input name="name" aria-label="Application name" placeholder="Application name" required maxlength="60">
+        <input name="criticality" aria-label="Criticality" type="number" min="0" max="100" placeholder="Criticality 0-100" required>
+        <input name="exposure" aria-label="Exposure" type="number" min="0" max="100" placeholder="Exposure 0-100" required>
+        <button>Add application</button>
+      </form>
+      <div class="card">${table(['Name','Criticality','Exposure','Open findings',''], state.apps.map((a,i) => `<tr><td>${esc(a.name)}</td><td>${a.criticality}</td><td>${a.exposure}</td><td>${state.findings.filter(f => f.app === a.name && isOpen(f)).length}</td><td><button data-delete="${i}">Delete</button></td></tr>`))}</div>`;
+  },
+  vulnerabilities() {
+    return `<h2>Vulnerabilities</h2>
+      <form onsubmit="return false">
+        <input id="search" aria-label="Search" placeholder="Search ID or title" value="${esc(query)}">
+        <select id="level" aria-label="Severity"><option value="">All severities</option>${['Critical','High','Medium','Low'].map(s => `<option ${s === level ? 'selected' : ''}>${s}</option>`).join('')}</select>
+      </form>
+      <div class="card" id="results">${results()}</div>`;
+  }
+};
+
+function results() {
+  const list = state.findings
+    .filter(f => (f.id + ' ' + f.title).toLowerCase().includes(query.toLowerCase()) && (!level || severity(f.cvss) === level))
+    .sort((a,b) => risk(b) - risk(a));
+  return table(['ID','Title','Application','CVSS','Severity','Risk','Status'], list.map(f => `<tr><td>${f.id}</td><td>${f.title}</td><td>${esc(f.app)}</td><td>${f.cvss}</td><td>${severity(f.cvss)}</td><td>${risk(f)}</td><td><select aria-label="Status of ${f.id}" data-status="${f.id}">${STATUSES.map(s => `<option ${s === f.status ? 'selected' : ''}>${s}</option>`).join('')}</select></td></tr>`));
+}
+
+const view = document.getElementById('view');
+function render() {
+  view.innerHTML = pages[page]();
+  document.querySelectorAll('nav button').forEach(b => b.dataset.page === page ? b.setAttribute('aria-current','page') : b.removeAttribute('aria-current'));
+}
+
+document.addEventListener('click', e => {
+  const { page: next, delete: index } = e.target.dataset;
+  if (next) { page = next; render(); }
+  if (index !== undefined) {
+    const name = state.apps[index].name;
+    if (!confirm(`Delete ${name} and its findings?`)) return;
+    state.apps.splice(index, 1);
+    state.findings = state.findings.filter(f => f.app !== name);
+    save(); render();
+  }
+});
+view.addEventListener('submit', e => {
+  e.preventDefault();
+  if (e.target.id !== 'add') return;
+  const data = new FormData(e.target), name = data.get('name').trim();
+  if (!name || state.apps.some(a => a.name.toLowerCase() === name.toLowerCase())) return alert('Enter a new, unique name.');
+  state.apps.push({ name, criticality: +data.get('criticality'), exposure: +data.get('exposure') });
+  save(); render();
+});
+view.addEventListener('input', e => {
+  if (e.target.id === 'search') query = e.target.value;
+  else if (e.target.id === 'level') level = e.target.value;
+  else return;
+  document.getElementById('results').innerHTML = results();
+});
+view.addEventListener('change', e => {
+  const id = e.target.dataset.status;
+  if (!id) return;
+  state.findings.find(f => f.id === id).status = e.target.value;
+  save(); render();
+});
+render();
+</script>
+</body>
+</html>
