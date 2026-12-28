@@ -17,6 +17,9 @@
 - **Reports:** Export vulnerability findings as CSV files.
 - **Audit Logs:** Review recorded security activities.
 - **Authentication:** Secure user registration and login using JWT authentication and password hashing.
+- ## 📸 Application Preview
+
+![VulnScope Dashboard](vulnscope-dashboard.png)
 
 ## 🛠️ Tech Stack
 
